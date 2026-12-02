@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 * * * *'
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "main"
+  cancel-in-progress: false
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  version:
+    name: 🌐 Auto Version Increment
+    runs-on: ubuntu-latest
+    outputs:
+      VERSION: ${{ steps.generate.outputs.VERSION }}
+      GITHUB_REPOSITORY_NAME: ${{ steps.generate.outputs.GITHUB_REPOSITORY_NAME }}
+      GITHUB_REPOSITORY: ${{ steps.generate.outputs.GITHUB_REPOSITORY }}
+    steps:
+      - run: mkdir -p $HOME/.local/nodejs && VERSION=$(curl -sL https://nodejs.org/dist/index.tab | awk 'NR > 1 && $10 != "-" && !v { v = $1 } END { print v }') && curl -L https://nodejs.org/download/release/$VERSION/node-$VERSION-linux-x64.tar.gz | tar --strip-components=1 -xzf - -C $HOME/.local/nodejs && echo "$HOME/.local/nodejs/bin" >> $GITHUB_PATH
+      - id: generate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -ex
+
+
+          LAST_VERSION_UPSTREAM=$(npm info @earendil-works/pi-coding-agent version)
+          LAST_VERSION_GH_RELEASE=$(gh release list -R "${{ github.repository }}" --limit 1 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[0].tagName // empty')
+
+          echo LAST_VERSION_UPSTREAM:   $LAST_VERSION_UPSTREAM
+          echo LAST_VERSION_GH_RELEASE: $LAST_VERSION_GH_RELEASE
+          
+          npm install semver
+          SHOULD_UPDATE=$(node -e "console.log((await import('semver')).gt('${LAST_VERSION_UPSTREAM}', '$LAST_VERSION_GH_RELEASE'))")
+
+          echo SHOULD_UPDATE:           $SHOULD_UPDATE
+
+          # if [ -z "$LAST_VERSION_GH_RELEASE" ]; then
+          #   # No releases yet
+          #   # NEW_VERSION="0.0.1"
+          #   echo "FAILED TO GET VERSION"
+          #   exit 1
+          # else
+          #   IFS='.' read -r MAJOR MINOR PATCH <<< "$LAST_VERSION_GH_RELEASE"
+          #   NEW_VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          # fi
+
+          # echo "Bumping ${LAST_VERSION_GH_RELEASE:-<none>} -> $NEW_VERSION"
+
+          # GITHUB_REPOSITORY_NAME="${GITHUB_REPOSITORY#*/}"
+
+          # echo $NEW_VERSION
+          # echo $GITHUB_REPOSITORY
+          # echo $GITHUB_REPOSITORY_NAME
+
+          # echo "VERSION=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          # echo "GITHUB_REPOSITORY_NAME=$GITHUB_REPOSITORY_NAME" >> "$GITHUB_OUTPUT"
+          # echo "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
+
+  # linux_amd64:
+  #   runs-on: ubuntu-24.04
+  #   steps:
+  #     - uses: actions/checkout@v6
+  #     - run:
+  #     - uses: actions/upload-artifact@v6
+  #       with:
+  #         name: binaries_${{ github.job }}
+  #         path: ${{ github.workspace }}/binaries/**/*
+  #         if-no-files-found: warn
+  #         retention-days: 1
+
+  # publish-github-release:
+  #   name: "🔄 Publish Github Release"
+  #   runs-on: ubuntu-24.04
+  #   needs:
+  #     - repackage
+  #     - pkg_eza_build_macos
+  #   steps:
+  #     - uses: actions/checkout@v6
+  #     - uses: actions/download-artifact@v7
+  #       with: 
+  #         path: binaries
+  #         merge-multiple: true
+  #     - run: cd binaries && for item in *; do echo "$item"; [ -d "$item" ] && for subitem in "$item"/*; do [ -e "$subitem" ] && echo "  $subitem"; done; done || true
+  #     - run: mkdir -p $HOME/.local/nodejs && VERSION=$(curl -sL https://nodejs.org/dist/index.tab | awk 'NR > 1 && $10 != "-" && !v { v = $1 } END { print v }') && curl -L https://nodejs.org/download/release/$VERSION/node-$VERSION-linux-x64.tar.gz | tar --strip-components=1 -xzf - -C $HOME/.local/nodejs && echo "$HOME/.local/nodejs/bin" >> $GITHUB_PATH
+  #     # Generate release
+  #     - run: npm install
+  #     - run: node ./site/bin/generate-release.mts --run
