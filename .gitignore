@@ -1,0 +1,7 @@
+/lib/pi/node_modules
+/lib/pi/package-lock.json
+/lib/nodejs
+/artifacts/
+/tmp/
+/pi_home/
+/pi
