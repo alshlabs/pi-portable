@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 * * * *'
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "main"
+  cancel-in-progress: false
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  version:
+    name: 🌐 Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p $HOME/.local/nodejs && VERSION=$(curl -sL https://nodejs.org/dist/index.tab | awk 'NR > 1 && $10 != "-" && !v { v = $1 } END { print v }') && curl -L https://nodejs.org/download/release/$VERSION/node-$VERSION-linux-x64.tar.gz | tar --strip-components=1 -xzf - -C $HOME/.local/nodejs && echo "$HOME/.local/nodejs/bin" >> $GITHUB_PATH
+      - run: mkdir -p $HOME/.local/go && VERSION=$(curl -sL "https://go.dev/VERSION?m=text" | head -n 1) && curl -L https://go.dev/dl/$VERSION.linux-amd64.tar.gz | tar --strip-components=1 -xzf - -C $HOME/.local/go && echo "$HOME/.local/go/bin" >> $GITHUB_PATH
+      - run: npm install semver
+      - run: sudo apt update -y && sudo apt install -y zip unzip
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          # Package Installs
+
+          LAST_VERSION_UPSTREAM=$(npm info @earendil-works/pi-coding-agent version)
+          LAST_VERSION_GH_RELEASE=$(gh release list -R "${{ github.repository }}" --limit 1 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[0].tagName // empty')
+
+          echo LAST_VERSION_UPSTREAM:   $LAST_VERSION_UPSTREAM
+          echo LAST_VERSION_GH_RELEASE: $LAST_VERSION_GH_RELEASE
+          
+          if [ -z "$LAST_VERSION_GH_RELEASE" ]; then
+            SHOULD_UPDATE=true
+          else
+            SHOULD_UPDATE=$(node -e "console.log((await import('semver')).gt('${LAST_VERSION_UPSTREAM}', '$LAST_VERSION_GH_RELEASE'))")
+          fi
+          echo SHOULD_UPDATE:           $SHOULD_UPDATE
+          echo NEW_VERSION:             $LAST_VERSION_UPSTREAM
+
+          if [ "$SHOULD_UPDATE" = "false" ]; then
+            exit 0
+          fi
+
+          # Build Pi Portable
+          mkdir artifacts
+
+          CGO_ENABLED=0 GOOS="linux" GOARCH="amd64" go build -o "${{ github.workspace }}/pi" ./cmd
+          tar -C "${{ github.workspace }}" -czf "${{ github.workspace }}/artifacts/pi-linux-amd64.tar.gz" pi
+          (cd "${{ github.workspace }}" && zip -q "artifacts/pi-linux-amd64.zip" pi)
+
+          CGO_ENABLED=0 GOOS="linux" GOARCH="arm64" go build -o "${{ github.workspace }}/pi" ./cmd
+          tar -C "${{ github.workspace }}" -czf "${{ github.workspace }}/artifacts/pi-linux-arm64.tar.gz" pi
+          (cd "${{ github.workspace }}" && zip -q "artifacts/pi-linux-arm64.zip" pi)
+
+          CGO_ENABLED=0 GOOS="darwin" GOARCH="amd64" go build -o "${{ github.workspace }}/pi" ./cmd
+          tar -C "${{ github.workspace }}" -czf "${{ github.workspace }}/artifacts/pi-macos-amd64.tar.gz" pi
+          (cd "${{ github.workspace }}" && zip -q "artifacts/pi-macos-amd64.zip" pi)
+
+          CGO_ENABLED=0 GOOS="darwin" GOARCH="arm64" go build -o "${{ github.workspace }}/pi" ./cmd
+          tar -C "${{ github.workspace }}" -czf "${{ github.workspace }}/artifacts/pi-macos-arm64.tar.gz" pi
+          (cd "${{ github.workspace }}" && zip -q "artifacts/pi-macos-arm64.zip" pi)
+
+          CGO_ENABLED=0 GOOS="windows" GOARCH="amd64" go build -o "${{ github.workspace }}/pi.exe" ./cmd
+          tar -C "${{ github.workspace }}" -czf "${{ github.workspace }}/artifacts/pi-windows-amd64.tar.gz" pi.exe
+          (cd "${{ github.workspace }}" && zip -q "artifacts/pi-windows-amd64.zip" pi.exe)
+
+          CGO_ENABLED=0 GOOS="windows" GOARCH="arm64" go build -o "${{ github.workspace }}/pi.exe" ./cmd
+          tar -C "${{ github.workspace }}" -czf "${{ github.workspace }}/artifacts/pi-windows-arm64.tar.gz" pi.exe
+          (cd "${{ github.workspace }}" && zip -q "artifacts/pi-windows-arm64.zip" pi.exe)
+
+
+          ls -la artifacts
+
+          # Upload to Github Release
+          gh release delete "$LAST_VERSION_UPSTREAM" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$LAST_VERSION_UPSTREAM" --draft --title "v${LAST_VERSION_UPSTREAM}" --notes "Automatically built binaries"
+          gh release upload "$LAST_VERSION_UPSTREAM" artifacts/*
+          gh release edit "$LAST_VERSION_UPSTREAM" --draft=false
