@@ -1,0 +1,50 @@
+#!/bin/sh
+
+SCRIPT_PATH="$(dirname "$(readlink -f "$0")")"
+ROOT_PATH="$(dirname "$SCRIPT_PATH")"
+
+case "$(uname -m)" in
+  x86_64 | amd64)  ARCH="x64";;
+  arm64 | aarch64) ARCH="arm64";;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1;;
+esac
+
+case "$(uname -s)" in
+  Darwin)                               NODE_DIR="$ROOT_PATH/lib/nodejs/bin"; PLATFORM="darwin"; EXT="tar.gz";;
+  Linux)                                NODE_DIR="$ROOT_PATH/lib/nodejs/bin"; PLATFORM="linux";  EXT="tar.gz";;
+  MINGW64_NT* | Windows_NT | MSYS_NT*)  NODE_DIR="$ROOT_PATH/lib/nodejs";     PLATFORM="win";    EXT="zip";;
+  *) NODE_DIR="";;
+esac
+
+if [ "$NODE_DIR" = "" ]; then
+    exit 1
+fi
+
+VERSION="$(curl -fsSL https://nodejs.org/dist/index.tab | awk 'NR > 1 && $10 != "-" && !v { v = $1 } END { print v }')"
+if [ "$VERSION" = "" ]; then
+    echo "Failed to determine latest Node.js LTS version" >&2
+    exit 1
+fi
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+ARCHIVE="$TMP_DIR/node.$EXT"
+
+echo "Downloading Node.js $VERSION ($PLATFORM-$ARCH)"
+curl -fL "https://nodejs.org/download/release/$VERSION/node-$VERSION-$PLATFORM-$ARCH.$EXT" -o "$ARCHIVE" || exit 1
+
+rm -rf "$ROOT_PATH/lib/nodejs"
+mkdir -p "$ROOT_PATH/lib/nodejs"
+
+if [ "$EXT" = "zip" ]; then
+    # GNU tar can't read zip files, use the bsdtar that ships with Windows
+    "${SYSTEMROOT:-/c/Windows}/System32/tar.exe" -xf "$ARCHIVE" --strip-components=1 -C "$ROOT_PATH/lib/nodejs" || exit 1
+else
+    tar -xzf "$ARCHIVE" --strip-components=1 -C "$ROOT_PATH/lib/nodejs" || exit 1
+fi
+
+rm -rf "$ROOT_PATH/lib/pi/node_modules" "$ROOT_PATH/lib/pi/package-lock.json"
+
+cd "$ROOT_PATH/lib/pi"
+PATH="$NODE_DIR:$PATH" "$NODE_DIR/npm" install
+"$SCRIPT_PATH/pi" update --extensions

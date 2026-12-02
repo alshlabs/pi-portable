@@ -1,0 +1,10 @@
+{
+  "name": "@local/pi",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "allowScripts": {
+    "@google/genai@2.32.0": true,
+    "protobufjs@7.6.6": true
+  }
+}

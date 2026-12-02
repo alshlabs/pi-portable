@@ -1,0 +1,16 @@
+#!/bin/sh
+SCRIPT_PATH="$(dirname "$(readlink -f "$0")")"
+ROOT_PATH="$(dirname "$SCRIPT_PATH")"
+
+case "$(uname -s)" in
+  Darwin)                               NODE_DIR="$ROOT_PATH/lib/nodejs/bin";;
+  Linux)                                NODE_DIR="$ROOT_PATH/lib/nodejs/bin";;
+  MINGW64_NT* | Windows_NT | MSYS_NT*)  NODE_DIR="$ROOT_PATH/lib/nodejs";;
+  *) NODE_DIR="";;
+esac
+
+if [ "$NODE_DIR" = "" ]; then
+    exit 1
+fi
+
+exec "$NODE_DIR/node" "$ROOT_PATH/lib/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" "$@"
